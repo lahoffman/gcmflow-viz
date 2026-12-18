@@ -1,0 +1,54 @@
+# Fronts and co-located depth properties on the four 3-D dates.
+# Copy to front-finding/configs/run/, then:
+#   build-fronts --config configs/run/run_v5_depth.yaml --steps find,group,colocate,push
+# Store: s3://dbof/globals_for_chunks_depth/V5/Fronts/V5/DEPTH/fronts.zarr
+
+source:
+  pipeline: "DEPTH"
+  run:
+    run_id: "V5"
+    log_dir: "./logs/"
+  output:
+    s3_endpoint: "https://s3-west.nrp-nautilus.io"
+    bucket: "dbof/"
+    folder: "globals_for_chunks_depth/"
+  runtime:
+    zarr_async_concurrency: 8
+    dask_scheduler: "distributed"
+    dask_n_workers: 4
+    dask_threads_per_worker: 4
+  active_subsets:
+    - stratification
+    - vertical_shear
+    - mixing_parameters
+    - ertel_pv
+    - buoyancy_fluxes
+    - surface_wind
+    - energetics
+    - frontal_structure
+    - kinematic
+    - frontogenesis
+    - native_fields
+    - icearea
+  depth_suffixes: [sfc, z25m, mld, mld_mean]
+  data:
+    date_iterations:
+      - '2012-02-29 18:00:00'
+      - '2012-05-16 06:00:00'
+      - '2012-09-18 11:00:00'
+      - '2012-11-09 12:00:00'
+
+finding:
+  build_version: "V5"
+  config: "D"
+  gradb2_root: "gradb2"
+  suffix: "sfc"
+  ice_mask_find: false
+  ice_mask_props: true
+  percentiles: [25, 75, 90]
+  properties_dilation_radius: 1
+  properties_stats: ["mean", "std", "median"]
+  save_unprocessed_binary: true
+
+products:
+  root: "../../output"

@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gcmflow-viz"
+version = "0.0.dev0"
+description = "Browser pages for exploring LLC4320 fields and fronts"
+readme = "README.md"
+license = { text = "BSD" }
+authors = [{ name = "L. Hoffman" }]
+requires-python = ">=3.12"
+
+dependencies = [
+    "numpy",
+    "pandas",
+    "scipy",
+    "xarray",
+    "zarr",
+    "pyarrow",
+    "s3fs",
+    "scikit-image",
+    "panel",
+    "param",
+    "holoviews",
+    "datashader",
+    "bokeh",
+    "matplotlib",
+    "cartopy",
+    "cmocean",
+    "Pillow",
+    "pyvista[jupyter]",
+    # Fields, grid and tile generation.
+    "dbof-in-native-grid @ git+https://github.com/Sea-Meets-the-Stars/llc4320-native-grid-preprocessing.git@main",
+    # The fronts.zarr reader.
+    "front-finding @ git+https://github.com/Sea-Meets-the-Stars/front-finding.git@main",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.scripts]
+gcmflow-viz = "gcmflow_viz.serve:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
