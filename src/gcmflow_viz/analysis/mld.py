@@ -30,12 +30,10 @@ import numpy as np
 # MLD definitions and threshold constants
 # ---------------------------------------------------------------------------
 
-# Default delta_sigma0 threshold used for the "pycnocline depth" criterion in
-# Bodner-style analyses (kg m^-3 above the reference-depth density).  The
-# 3-D-fronts viz script uses this default; existing callers in
-# dev/mld/plot_top_N_density_profiles.py pass the older 0.03 (mixed layer
-# proper) or 0.125 (pycnocline) values explicitly.
-DEFAULT_DELTA_SIGMA0 = 0.125  # kg m^-3
+# Mixed-layer threshold: density 0.03 kg m^-3 above the reference-depth
+# density.  Same criterion as dbof's `mixed_layer_depth`, so the viz and the
+# preprocessing repo agree.  Pass 0.125 explicitly for a pycnocline depth.
+DEFAULT_DELTA_SIGMA0 = 0.03  # kg m^-3
 DEFAULT_REFERENCE_DEPTH_M = 10.0  # metres; "10 m below the surface"
 
 
@@ -91,8 +89,8 @@ def mixed_layer_depth(
         downward (matches LLC4320).
     delta_sigma0 : float, optional
         Threshold density jump above the reference-depth density, in
-        kg m^-3.  Defaults to the 0.125 kg m^-3 pycnocline-depth criterion;
-        pass 0.03 for the conventional "mixed-layer" criterion.
+        kg m^-3.  Defaults to the 0.03 kg m^-3 mixed-layer criterion;
+        pass 0.125 for a pycnocline depth.
     reference_depth_m : float, optional
         Reference depth in metres (positive).  Defaults to 10 m.
 

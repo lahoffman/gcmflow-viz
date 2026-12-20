@@ -1,13 +1,24 @@
 """Serve the litterbox pages, separately from the working tool.
 
     python -m litterbox.serve --show              # from the repo root
-    python -m litterbox.serve --show --data s3    # needed to draw front pixels
+
+Pages: /seasonality (no S3, except to draw front pixels) and /tiles (S3).
 """
 
 import argparse
 import os
 
 import panel as pn
+
+
+def _seasonality():
+    from litterbox import seasonality
+    return seasonality.page()
+
+
+def _tiles():
+    from litterbox import tiles
+    return tiles.page()
 
 
 def main(argv=None):
@@ -19,9 +30,10 @@ def main(argv=None):
     if args.data:
         os.environ["GCMFLOW_DATA"] = args.data
 
-    from litterbox import seasonality
-    pn.serve({"/": seasonality.page}, port=args.port, show=args.show,
-             title="gcmflow-viz litterbox",
+    # The tiles page has a 3-D (VTK) panel, which needs its extension loaded.
+    pn.extension("vtk", notifications=True)
+    pn.serve({"seasonality": _seasonality, "tiles": _tiles},
+             port=args.port, show=args.show, title="gcmflow-viz litterbox",
              websocket_origin=[f"localhost:{args.port}",
                                f"127.0.0.1:{args.port}"])
 
