@@ -2,7 +2,8 @@
 
     python -m litterbox.serve --show              # from the repo root
 
-Pages: /seasonality (no S3, except to draw front pixels) and /tiles (S3).
+Pages: /seasonality (no S3, except to draw front pixels), /tiles and
+/profiles (both S3).
 """
 
 import argparse
@@ -21,6 +22,11 @@ def _tiles():
     return tiles.page()
 
 
+def _profiles():
+    from litterbox import profiles
+    return profiles.page()
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--port", type=int, default=5007)
@@ -32,7 +38,8 @@ def main(argv=None):
 
     # The tiles page has a 3-D (VTK) panel, which needs its extension loaded.
     pn.extension("vtk", notifications=True)
-    pn.serve({"seasonality": _seasonality, "tiles": _tiles},
+    pn.serve({"seasonality": _seasonality, "tiles": _tiles,
+              "profiles": _profiles},
              port=args.port, show=args.show, title="gcmflow-viz litterbox",
              websocket_origin=[f"localhost:{args.port}",
                                f"127.0.0.1:{args.port}"])

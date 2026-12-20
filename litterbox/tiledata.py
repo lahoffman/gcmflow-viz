@@ -100,20 +100,112 @@ class ChunkTiles(S3Provider):
 def depth(chunk: str, tile_idx: int) -> np.ndarray:
     """Seabed depth (m, positive) over the tile, on the rect frame."""
     import xarray as xr
-    from dbof.tiles import tile_utils as T
     from gcmflow_viz import config
-    from gcmflow_viz.data.tile_lookup import build_tile_lookup
     from gcmflow_viz.pages.tiles.pipeline import remap_to_rect
 
     fs, _ = s3source._filesystems()
     store = (f"{config.S3_BUCKET}/{config.CHUNK_FOLDER}/{chunk}/"
              f"{config.CHUNK_GRID_STORE}")
     raw = np.squeeze(xr.open_zarr(fs.get_mapper(store))["Depth"].values)
+    return remap_to_rect(raw, _lookup(tile_idx))
+
+
+@lru_cache(maxsize=8)
+def _lookup(tile_idx: int):
+    """Face-local to rect index maps for a tile."""
+    from dbof.tiles import tile_utils as T
+    from gcmflow_viz import config
+    from gcmflow_viz.data.tile_lookup import build_tile_lookup
 
     tj, ti = divmod(int(tile_idx), config.N_TILE_I)
     i0, j0 = ti * config.TILE_SIZE, tj * config.TILE_SIZE
-    face = int(T.rect_ij_to_tile(i0, j0).face_idx)
-    return remap_to_rect(raw, build_tile_lookup(i0, j0, face))
+    return build_tile_lookup(i0, j0, int(T.rect_ij_to_tile(i0, j0).face_idx))
+
+
+def mean_ssh(chunk: str, tile_idx: int) -> np.ndarray:
+    """Sea surface height (m) averaged over every clustered date.
+
+    Reads only Eta from each date's store. Slow once, then cached on disk.
+    Land is NaN.
+    """
+    import xarray as xr
+    from gcmflow_viz import config
+    from gcmflow_viz.data import cache
+    from gcmflow_viz.pages.tiles.pipeline import remap_to_rect
+
+    def build():
+        fs, _ = s3source._filesystems()
+        base = f"{config.S3_BUCKET}/{config.CHUNK_FOLDER}/{chunk}"
+        total, n = None, 0
+        for date in dates():
+            stamp = config.date_to_tile_stamp(date)
+            try:
+                eta = xr.open_zarr(fs.get_mapper(f"{base}/{stamp}.zarr"))["Eta"]
+            except Exception:                               # noqa: BLE001
+                continue                    # that date was not transferred
+            values = np.squeeze(eta.values).astype(float)
+            total = values if total is None else total + values
+            n += 1
+        if not n:
+            raise FileNotFoundError(f"no date stores found for {chunk}")
+        return total / n
+
+    key = cache.make_key("litterbox-mean-ssh-v1", chunk)
+    ssh = remap_to_rect(np.asarray(cache.array(key, build)), _lookup(tile_idx))
+    return np.where(depth(chunk, tile_idx) > 0, ssh, np.nan)
+
+
+#: Drop the Park and Durand (2019) file here: https://doi.org/10.17882/59800
+ACC_FRONTS_HINT = "data/*front*.nc"
+
+
+def acc_fronts() -> dict:
+    """Published ACC front positions, as {name: (lon 0..360, lat)}.
+
+    Reads the first NetCDF in the repo's data/ folder with 'front' in its
+    name, pairing each Lat* variable with its Lon* partner.
+
+    Raises:
+        FileNotFoundError: no such file, or no Lat/Lon pairs in it.
+    """
+    from pathlib import Path
+    import xarray as xr
+
+    folder = Path(__file__).resolve().parents[1] / "data"
+    found = sorted(p for p in folder.glob("*.nc") if "front" in p.name.lower())
+    if not found:
+        raise FileNotFoundError(
+            f"no front file: put the Park and Durand NetCDF in {folder} "
+            "with 'front' in its name (https://doi.org/10.17882/59800)")
+    ds = xr.open_dataset(found[0])
+    names = {v.lower(): v for v in ds.variables}
+    out = {}
+    for low, var in names.items():
+        if low.startswith("lat") and "lon" + low[3:] in names:
+            lon = np.asarray(ds[names["lon" + low[3:]]].values, float).ravel()
+            lat = np.asarray(ds[var].values, float).ravel()
+            if lon.size == lat.size and lon.size > 1:
+                out[var[3:].strip("_") or "front"] = (lon % 360.0, lat)
+    if not out:
+        raise FileNotFoundError(
+            f"{found[0].name} has no Lat*/Lon* pairs; its variables are "
+            f"{sorted(ds.variables)}")
+    return out
+
+
+def clip_line(lon, lat, xs, ys) -> list[np.ndarray]:
+    """The pieces of a (lon, lat) line that lie inside the tile."""
+    inside = ((lon >= xs[0]) & (lon <= xs[-1])
+              & (lat >= ys[0]) & (lat <= ys[-1]))
+    pieces, start = [], None
+    for n, ok in enumerate(np.append(inside, False)):
+        if ok and start is None:
+            start = n
+        elif not ok and start is not None:
+            if n - start > 1:
+                pieces.append(np.column_stack([lon[start:n], lat[start:n]]))
+            start = None
+    return pieces
 
 
 def contour_paths(z: np.ndarray, levels, xs, ys) -> list[np.ndarray]:
@@ -125,7 +217,7 @@ def contour_paths(z: np.ndarray, levels, xs, ys) -> list[np.ndarray]:
         xs, ys: longitude of each column and latitude of each row.
     """
     import contourpy
-    gen = contourpy.contour_generator(z=np.nan_to_num(z, nan=0.0))
+    gen = contourpy.contour_generator(z=np.ma.masked_invalid(z))
     cols, rows = np.arange(len(xs)), np.arange(len(ys))
     out = []
     for level in levels:

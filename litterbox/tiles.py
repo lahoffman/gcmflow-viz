@@ -24,6 +24,9 @@ from gcmflow_viz.pages.tiles import app as main
 from litterbox import colors, data, tile_figures, tiledata
 
 BATHY_LEVELS = (500, 1000, 2000, 3000, 4000)        # m
+SSH_STEP = 0.1                                      # m between contours
+SSH_COLOR = "#ff00c8"
+ACC_COLORS = ("#ffd400", "#00e676", "#40c4ff", "#ff9100", "#e0e0e0")
 
 
 def _full_depth_scenes():
@@ -86,6 +89,11 @@ class TilesPage(main.TilesPage):
         self.w_bathy = pn.widgets.Checkbox(name="Bathymetry", value=True)
         self.w_bycluster = pn.widgets.Checkbox(name="Colour fronts by cluster",
                                                value=True)
+        self.w_ssh = pn.widgets.Checkbox(
+            name="Mean sea surface height (slow the first time)", value=False)
+        self.w_acc = pn.widgets.Checkbox(name="Published ACC fronts",
+                                         value=False)
+        self._lines_key = pn.pane.HTML("", margin=(0, 10))
         ids = colors.ordered(self.df["cluster"].unique())
         self.w_bars = pn.widgets.MultiChoice(
             name="Clusters in the bar chart (up to six)", width=520,
@@ -100,7 +108,7 @@ class TilesPage(main.TilesPage):
         self._year = pn.pane.Matplotlib(tight=False, format="png", dpi=110,
                                         sizing_mode="stretch_width")
 
-        for w in (self.w_bathy, self.w_bycluster):
+        for w in (self.w_bathy, self.w_bycluster, self.w_ssh, self.w_acc):
             w.param.watch(lambda *_: self.draw_tile(), "value")
         self.w_bars.param.watch(lambda *_: self.draw_year(), "value")
         self.w_mld.on_click(lambda _: self.compute_mld())
@@ -148,9 +156,11 @@ class TilesPage(main.TilesPage):
         labels = self._labels_tile
         xs, ys = self._tile_coords
         chunk, tile_idx, _ = tiledata.TILES[s.region]
-        extra = []
+        extra, key = [], []
 
         if self.w_bathy.value:
+            key.append(("black", "seabed at "
+                        + ", ".join(str(v) for v in BATHY_LEVELS) + " m"))
             segs = tiledata.contour_paths(tiledata.depth(chunk, tile_idx),
                                           BATHY_LEVELS, xs, ys)
             if segs:
@@ -159,6 +169,37 @@ class TilesPage(main.TilesPage):
                     color="white", line_width=3.5, alpha=0.9))
                 extra.append(hv.Path(segs, kdims=["lon", "lat"]).opts(
                     color="black", line_width=1.6))
+
+        if self.w_ssh.value:
+            ssh = tiledata.mean_ssh(chunk, tile_idx)
+            levels = np.arange(np.floor(np.nanmin(ssh) / SSH_STEP) * SSH_STEP,
+                               np.nanmax(ssh), SSH_STEP)
+            segs = tiledata.contour_paths(ssh, levels, xs, ys)
+            if segs:
+                extra.append(hv.Path(segs, kdims=["lon", "lat"]).opts(
+                    color=SSH_COLOR, line_width=1.4))
+                key.append((SSH_COLOR, "mean sea surface height, every "
+                            f"{SSH_STEP * 100:.0f} cm"))
+
+        if self.w_acc.value:
+            for n, (name, (lon, lat)) in enumerate(
+                    sorted(tiledata.acc_fronts().items())):
+                pieces = tiledata.clip_line(lon, lat, xs, ys)
+                if not pieces:
+                    continue
+                tone = ACC_COLORS[n % len(ACC_COLORS)]
+                extra.append(hv.Path(pieces, kdims=["lon", "lat"]).opts(
+                    color="black", line_width=4.5))
+                extra.append(hv.Path(pieces, kdims=["lon", "lat"]).opts(
+                    color=tone, line_width=2.5))
+                key.append((tone, f"{name} (Park and Durand 2019)"))
+
+        self._lines_key.object = "<small>Lines: " + " ".join(
+            f'<span style="white-space:nowrap;margin-right:14px">'
+            f'<span style="display:inline-block;width:18px;height:4px;'
+            f'vertical-align:middle;background:{tone};margin-right:4px">'
+            f'</span>{text}</span>' for tone, text in key) + "</small>" \
+            if key else ""
 
         if self.w_bycluster.value and s.show_fronts and labels.any():
             lut = tiledata.cluster_lut(s.date, int(labels.max()) + 1)
@@ -273,9 +314,11 @@ class TilesPage(main.TilesPage):
             pn.pane.Markdown("## Litterbox: tiles"),
             pn.Row(self.w_region, self.w_date, self.w_mapfield,
                    self.w_loadtile, **gap),
-            pn.Row(self.w_fronts, self.w_bycluster, self.w_bathy, **gap),
+            pn.Row(self.w_fronts, self.w_bycluster, self.w_bathy, self.w_ssh,
+                   self.w_acc, **gap),
             self._status,
             self._tilemap,
+            self._lines_key,
             self._legend,
             self._hover,
 
