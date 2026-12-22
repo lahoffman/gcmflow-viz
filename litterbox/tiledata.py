@@ -28,6 +28,21 @@ CHUNK_OF = {idx: chunk for chunk, idx, _ in TILES.values()}
 NOT_FRONT, UNCLUSTERED = -99, -2
 MLD_DELTA_SIGMA0 = 0.03        # kg/m3 above the 10 m density
 
+def _surface_mask(grid):
+    """The grid with its land mask (hFacC) as the surface level only.
+
+    dbof masks land with the surface level. Taken from a mask that still
+    has depth, it leaves a stray 'k' label that breaks fields without
+    their own, such as W ("dimension 'k' already exists as a scalar").
+    """
+    if "hFacC" not in grid:
+        return grid
+    mask = grid["hFacC"]
+    if "k" in mask.dims:
+        mask = mask.isel(k=0)
+    return grid.assign(hFacC=mask.drop_vars("k", errors="ignore"))
+
+
 def _horizontal_only(grid):
     """The grid without xgcm's vertical-axis attrs.
 
@@ -41,7 +56,7 @@ def _horizontal_only(grid):
             fixed[name] = coord.copy()
             fixed[name].attrs = {k: v for k, v in coord.attrs.items()
                                  if k not in ("axis", "c_grid_axis_shift")}
-    return grid.assign_coords(fixed) if fixed else grid
+    return _surface_mask(grid.assign_coords(fixed) if fixed else grid)
 
 
 def _patch_chunk_reader():
